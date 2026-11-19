@@ -61,6 +61,24 @@ def tool_call(name: str, args: dict, call_id: str = "call_1") -> AIMessage:
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id, "type": "tool_call"}])
 
 
+class RecordingNotifier:
+    """Captures admin requests instead of sending them (optionally fails like a dead SMTP server)."""
+
+    def __init__(self, fail: bool = False):
+        self.sent: list[tuple[str, str]] = []
+        self.fail = fail
+
+    def send(self, subject, body):
+        if self.fail:
+            raise OSError("SMTP down")
+        self.sent.append((subject, body))
+
+
+@pytest.fixture
+def notifier():
+    return RecordingNotifier()
+
+
 @pytest.fixture(scope="session")
 def docs():
     return load_static_documents()

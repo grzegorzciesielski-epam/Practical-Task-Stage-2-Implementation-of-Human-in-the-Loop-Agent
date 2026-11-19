@@ -1,6 +1,7 @@
 """LLM-callable tools: static RAG search, dynamic SQL lookups, reservation capture."""
 import json
 import re
+import uuid
 from datetime import datetime, timedelta
 from typing import Annotated
 
@@ -97,6 +98,7 @@ def build_tools(vectorstore: ParkingVectorStore, db_path=None) -> list:
                 f"Invalid reservation details ({problems}). Ask the user to correct them.",
                 tool_call_id=tool_call_id)]})
         record = {
+            "id": uuid.uuid4().hex[:8],
             "first_name": details.first_name, "surname": details.surname,
             "car_number": details.car_number,
             "start": details.start.isoformat(timespec="minutes"),

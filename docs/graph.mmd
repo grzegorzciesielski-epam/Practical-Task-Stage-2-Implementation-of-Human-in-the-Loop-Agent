@@ -8,14 +8,19 @@ graph TD;
 	input_guard(input_guard)
 	agent(agent)
 	tools(tools<hr/><small><em>__tools = search_parking_info, get_availability, get_prices, get_working_hours, submit_reservation_details</em></small>)
+	notify_admin(notify_admin)
+	await_admin(await_admin)
 	output_guard(output_guard)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> input_guard;
 	agent -. &nbsp;__end__&nbsp; .-> output_guard;
 	agent -.-> tools;
+	await_admin --> output_guard;
 	input_guard -.-> __end__;
 	input_guard -.-> agent;
-	tools --> agent;
+	notify_admin --> await_admin;
+	tools -.-> agent;
+	tools -.-> notify_admin;
 	output_guard --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0

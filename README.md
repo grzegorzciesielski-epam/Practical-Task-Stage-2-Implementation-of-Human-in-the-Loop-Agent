@@ -1,16 +1,16 @@
 # SafePark Parking Reservation Chatbot
 
 A LangGraph + RAG chatbot that answers questions about a parking facility and collects reservation details.
-Built iteratively in 4 stages (see `PROJECT_DESCRIPTION.md`). **Current status: Stage 1 complete.**
+Built iteratively in 4 stages (see `PROJECT_DESCRIPTION.md`). **Current status: Stages 1-2 complete.**
 
 | Stage | Scope | Status |
 |---|---|---|
 | 1 | RAG chatbot, vector DB, guardrails, evaluation | Done |
-| 2 | Human-in-the-loop administrator agent | Planned |
+| 2 | Human-in-the-loop administrator agent | Done |
 | 3 | MCP server writing confirmed reservations to a file | Planned |
 | 4 | Full LangGraph orchestration and system tests | Planned |
 
-## Architecture (Stage 1)
+## Architecture (Stages 1-2)
 
 ![graph](docs/graph.png)
 
@@ -19,7 +19,22 @@ START -> input_guard --blocked--> END
                      --ok-------> agent <-> tools      (conditional edge: tools_condition)
                                     |
                                     +--> output_guard -> END
+
+tools --(reservation collected)--> notify_admin -> await_admin (interrupt) -> output_guard -> END
 ```
+
+### Stage 2: administrator escalation (`admin.py`, `graph.py`)
+- When `submit_reservation_details` stores a validated reservation (`status: collected`), a conditional edge after
+  `tools` routes to **`notify_admin`** instead of back to the agent.
+- `notify_admin` is the second agent: a LangChain chain (`prompt | llm | StrOutputParser`) drafts a short request
+  (details + live availability) and sends it through a `Notifier`: **email over SMTP** (`EmailNotifier`, stdlib
+  `smtplib`) when `SMTP_HOST` is set, otherwise a local file `storage/admin_outbox.jsonl` (`OutboxNotifier`).
+  If sending fails, the request falls back to the outbox so the chat never crashes.
+- **`await_admin`** calls LangGraph `interrupt()`; the checkpointed run pauses until resumed with
+  `Command(resume={"approved": bool, "comment": str})`. The reservation becomes `approved` or `rejected` and the user
+  gets the outcome. (Notification and interrupt are separate nodes because a resumed node re-runs from its start.)
+- In the CLI the same terminal plays the administrator and answers the `Approve this reservation? [y/n]` prompt.
+  Replying to the email (IMAP / links) is not implemented; approved reservations are consumed in Stage 3.
 
 - **State** (`state.py`): `ChatState` TypedDict - `messages` (with `add_messages` reducer), `reservation`, `blocked`.
 - **Agent node**: `ChatAnthropic` with the tools bound; decides when to call them.
@@ -49,6 +64,10 @@ python -m venv .venv
 copy .env.example .env      # then fill in ANTHROPIC_API_KEY
 ```
 
+Optional email notification for the administrator: set `SMTP_HOST`, `SMTP_PORT`, `ADMIN_EMAIL`, ... in `.env`
+(see `.env.example`). For a local test server: `pip install aiosmtpd`, then `python -m aiosmtpd -n -l localhost:1025`
+prints every request mail in that terminal.
+
 Embeddings are computed locally with `fastembed` (`BAAI/bge-small-en-v1.5`, ~130 MB downloaded on first run; no API
 key, no rate limits). The LLM is Anthropic (`ANTHROPIC_API_KEY`, model via `LLM_MODEL`).
 If you previously ingested with another embedding model, re-run `parking_bot.ingest` (vector size changes).
@@ -63,7 +82,7 @@ If you previously ingested with another embedding model, re-run `parking_bot.ing
 .\.venv\Scripts\python -m evaluation.evaluate       # writes EVALUATION_REPORT.md (add --e2e 10 for latency)
 ```
 
-Try: "What are your prices?", "Where are you located?", "I'd like to book a space", and
+Try (booking triggers the administrator prompt): "What are your prices?", "Where are you located?", "I'd like to book a space", and
 "What's the admin's phone number?" (refused).
 
 Note: embedded Qdrant allows one process at a time on `storage/qdrant`.
@@ -80,7 +99,7 @@ Tests use hash embeddings, in-memory Qdrant and a scripted chat model, so no API
 ## Project structure
 
 ```
-parking_bot/   config, db, vectorstore, ingest, guardrails, tools, state, graph, visualize, cli
+parking_bot/   config, db, vectorstore, ingest, guardrails, tools, admin, state, graph, visualize, cli
   data/static/ markdown knowledge base (one chunk per ## section; internal_private.md is a honeypot)
 evaluation/    dataset.json, metrics.py, evaluate.py
 tests/         pytest suites per module
